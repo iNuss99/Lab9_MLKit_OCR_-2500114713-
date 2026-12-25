@@ -1,0 +1,12 @@
+# Android build outputs
+build/
+app/build/
+.gradle/
+
+# Local machine configuration (không được commit)
+local.properties
+
+# Android Studio
+.idea/
+*.iml
+.DS_Store
