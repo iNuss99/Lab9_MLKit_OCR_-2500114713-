@@ -9,9 +9,13 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 
+/**
+ * ViewModel xử lý OCR với tính năng Ổn định chuỗi, Quét 1 lần (single-scan) và Tạm dừng.
+ */
 class OcrViewModel : ViewModel() {
     companion object {
         private const val TAG = "OcrViewModel"
+        const val STABLE_FRAMES_REQUIRED = 3
     }
 
     private val repository = OcrRepository()
@@ -24,22 +28,60 @@ class OcrViewModel : ViewModel() {
     private val _errorEvents = MutableSharedFlow<Int>(extraBufferCapacity = 1)
     val errorEvents: SharedFlow<Int> = _errorEvents.asSharedFlow()
 
+    private var candidateText: String? = null
+    private var candidateStreak = 0
+
+    private var isSingleScanMode = false
+
     fun createAnalyzer(): OcrAnalyzer = OcrAnalyzer(
         repository = repository,
-        shouldProcess = { !_isPaused.value },
+        shouldProcess = { !_isPaused.value || isSingleScanMode },
+        isSingleScanRequested = { isSingleScanMode },
         onText = ::onTextRecognized,
         onError = ::onRecognitionError
     )
 
     fun togglePause() {
-        _isPaused.value = !_isPaused.value
+        isSingleScanMode = false
+        val nowPaused = !_isPaused.value
+        _isPaused.value = nowPaused
+        if (!nowPaused) {
+            resetCandidate()
+        }
+    }
+
+    fun requestSingleScan() {
+        _isPaused.value = false
+        isSingleScanMode = true
+        resetCandidate()
     }
 
     private fun onTextRecognized(text: String) {
-        if (_isPaused.value) return
-        if (text != _recognizedText.value) {
+        if (_isPaused.value && !isSingleScanMode) return
+
+        if (isSingleScanMode) {
+            if (text.isNotBlank()) {
+                _recognizedText.value = text
+                _isPaused.value = true
+                isSingleScanMode = false
+            }
+            return
+        }
+
+        if (text == candidateText) {
+            if (candidateStreak < STABLE_FRAMES_REQUIRED) candidateStreak++
+        } else {
+            candidateText = text
+            candidateStreak = 1
+        }
+        if (candidateStreak >= STABLE_FRAMES_REQUIRED && text != _recognizedText.value) {
             _recognizedText.value = text
         }
+    }
+
+    private fun resetCandidate() {
+        candidateText = null
+        candidateStreak = 0
     }
 
     private fun onRecognitionError(error: Exception) {
